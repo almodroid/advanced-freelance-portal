@@ -1,0 +1,333 @@
+// Prisma Schema for Advanced Freelance Portal
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  ADMIN
+  CLIENT
+  FREELANCER
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  SUSPENDED
+  PENDING_VERIFICATION
+}
+
+enum ProjectStatus {
+  DRAFT
+  OPEN
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+  DISPUTED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  IN_REVIEW
+  COMPLETED
+  BLOCKED
+}
+
+enum TaskPriority {
+  LOW
+  MEDIUM
+  HIGH
+  URGENT
+}
+
+enum PaymentStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
+  REFUNDED
+  CANCELLED
+}
+
+enum ProposalStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+  WITHDRAWN
+}
+
+enum MessageType {
+  TEXT
+  FILE
+  SYSTEM
+}
+
+model User {
+  id                String      @id @default(uuid())
+  email             String      @unique
+  password          String?
+  firstName         String
+  lastName          String
+  username          String?     @unique
+  avatar            String?
+  bio               String?
+  role              UserRole    @default(FREELANCER)
+  status            UserStatus  @default(PENDING_VERIFICATION)
+  emailVerified     Boolean     @default(false)
+  phoneNumber       String?
+  location          String?
+  timezone          String?
+  language          String      @default("en")
+
+  // OAuth
+  googleId          String?     @unique
+  githubId          String?     @unique
+
+  // Freelancer specific
+  skills            String[]
+  hourlyRate        Float?
+  availability      String?
+  portfolio         Json?
+  rating            Float?      @default(0)
+  totalEarnings     Float?      @default(0)
+  completedProjects Int         @default(0)
+
+  // Client specific
+  companyName       String?
+  companyWebsite    String?
+
+  // Timestamps
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  lastLoginAt       DateTime?
+
+  // Relations
+  ownedProjects     Project[]   @relation("ProjectOwner")
+  assignedProjects  Project[]   @relation("ProjectFreelancer")
+  proposals         Proposal[]
+  sentMessages      Message[]   @relation("MessageSender")
+  payments          Payment[]
+  reviews           Review[]    @relation("ReviewAuthor")
+  receivedReviews   Review[]    @relation("ReviewTarget")
+  notifications     Notification[]
+  tasks             Task[]      @relation("TaskAssignee")
+
+  @@index([email])
+  @@index([username])
+  @@index([role])
+  @@map("users")
+}
+
+model Project {
+  id              String         @id @default(uuid())
+  title           String
+  description     String
+  budget          Float
+  deadline        DateTime?
+  status          ProjectStatus  @default(DRAFT)
+  category        String
+  tags            String[]
+  attachments     Json?
+
+  // Relations
+  ownerId         String
+  owner           User           @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+
+  freelancerId    String?
+  freelancer      User?          @relation("ProjectFreelancer", fields: [freelancerId], references: [id])
+
+  proposals       Proposal[]
+  tasks           Task[]
+  messages        Message[]
+  payments        Payment[]
+  reviews         Review[]
+  milestones      Milestone[]
+
+  // Timestamps
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  startedAt       DateTime?
+  completedAt     DateTime?
+
+  @@index([ownerId])
+  @@index([freelancerId])
+  @@index([status])
+  @@index([category])
+  @@map("projects")
+}
+
+model Proposal {
+  id              String          @id @default(uuid())
+  coverLetter     String
+  proposedBudget  Float
+  estimatedTime   String
+  status          ProposalStatus  @default(PENDING)
+  attachments     Json?
+
+  // Relations
+  freelancerId    String
+  freelancer      User            @relation(fields: [freelancerId], references: [id], onDelete: Cascade)
+
+  projectId       String
+  project         Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt       DateTime        @default(now())
+  updatedAt       DateTime        @updatedAt
+
+  @@index([freelancerId])
+  @@index([projectId])
+  @@index([status])
+  @@map("proposals")
+}
+
+model Task {
+  id              String        @id @default(uuid())
+  title           String
+  description     String?
+  status          TaskStatus    @default(TODO)
+  priority        TaskPriority  @default(MEDIUM)
+  dueDate         DateTime?
+  estimatedHours  Float?
+  order           Int           @default(0)
+
+  // Relations
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  assigneeId      String?
+  assignee        User?         @relation("TaskAssignee", fields: [assigneeId], references: [id])
+
+  // Timestamps
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  completedAt     DateTime?
+
+  @@index([projectId])
+  @@index([assigneeId])
+  @@index([status])
+  @@map("tasks")
+}
+
+model Milestone {
+  id              String        @id @default(uuid())
+  title           String
+  description     String?
+  amount          Float
+  dueDate         DateTime?
+  isPaid          Boolean       @default(false)
+
+  // Relations
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  paidAt          DateTime?
+
+  @@index([projectId])
+  @@map("milestones")
+}
+
+model Message {
+  id              String        @id @default(uuid())
+  content         String
+  type            MessageType   @default(TEXT)
+  attachments     Json?
+  isRead          Boolean       @default(false)
+
+  // Relations
+  senderId        String
+  sender          User          @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([senderId])
+  @@index([projectId])
+  @@index([createdAt])
+  @@map("messages")
+}
+
+model Payment {
+  id              String         @id @default(uuid())
+  amount          Float
+  currency        String         @default("usd")
+  status          PaymentStatus  @default(PENDING)
+  stripePaymentId String?        @unique
+  description     String?
+  metadata        Json?
+
+  // Relations
+  userId          String
+  user            User           @relation(fields: [userId], references: [id])
+
+  projectId       String
+  project         Project        @relation(fields: [projectId], references: [id])
+
+  // Timestamps
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  paidAt          DateTime?
+
+  @@index([userId])
+  @@index([projectId])
+  @@index([status])
+  @@map("payments")
+}
+
+model Review {
+  id              String        @id @default(uuid())
+  rating          Int
+  comment         String?
+
+  // Relations
+  authorId        String
+  author          User          @relation("ReviewAuthor", fields: [authorId], references: [id], onDelete: Cascade)
+
+  targetId        String
+  target          User          @relation("ReviewTarget", fields: [targetId], references: [id], onDelete: Cascade)
+
+  projectId       String
+  project         Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  @@index([authorId])
+  @@index([targetId])
+  @@index([projectId])
+  @@map("reviews")
+}
+
+model Notification {
+  id              String        @id @default(uuid())
+  title           String
+  message         String
+  type            String
+  isRead          Boolean       @default(false)
+  metadata        Json?
+
+  // Relations
+  userId          String
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  // Timestamps
+  createdAt       DateTime      @default(now())
+
+  @@index([userId])
+  @@index([isRead])
+  @@map("notifications")
+}
